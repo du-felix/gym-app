@@ -181,7 +181,7 @@ enum Progression {
             return Suggestion(
                 kind: .increase, weight: next, targetReps: [max(expected, lo)],
                 headline: "Add weight",
-                detail: "All \(sets.count) sets reached \(hi)+ reps. At \(next.kg) kg expect about \(expected) reps – build back up to \(hi), then add again."
+                detail: "\(sets.count == 1 ? "Your set" : "All \(sets.count) sets") reached \(hi)+ reps. At \(next.kg) kg expect about \(expected) reps – build back up to \(hi), then add again."
             )
         }
 
