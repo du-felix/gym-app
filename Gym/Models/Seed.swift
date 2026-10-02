@@ -57,13 +57,26 @@ enum Seed {
         ("Hanging Leg Raise", .abs, .bodyweight),
     ]
 
+    /// Usually done one side at a time.
+    static let unilateral: Set<String> = ["Cable Lateral Raise", "One-Arm Dumbbell Row", "Bulgarian Split Squat"]
+
     @MainActor
     static func ensureLibrary(_ context: ModelContext) {
         let count = (try? context.fetchCount(FetchDescriptor<Exercise>())) ?? 0
-        guard count == 0 else { return }
-        for (name, muscle, equipment) in library {
-            context.insert(Exercise(name: name, muscle: muscle, equipment: equipment))
+        if count == 0 {
+            for (name, muscle, equipment) in library {
+                let exercise = Exercise(name: name, muscle: muscle, equipment: equipment)
+                exercise.isUnilateral = unilateral.contains(name)
+                context.insert(exercise)
+            }
+        } else if !UserDefaults.standard.bool(forKey: "unilateralDefaults") {
+            // Libraries created before the unilateral flag existed.
+            let existing = (try? context.fetch(FetchDescriptor<Exercise>())) ?? []
+            for exercise in existing where unilateral.contains(exercise.name) {
+                exercise.isUnilateral = true
+            }
         }
+        UserDefaults.standard.set(true, forKey: "unilateralDefaults")
         try? context.save()
     }
 

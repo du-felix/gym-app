@@ -42,6 +42,8 @@ Rules, checked against the working sets (heaviest weight) of the last session:
 | 3 sessions at the same weight without beating the first | **Stall.** Under 10 weekly hard sets for that muscle → add a set. Otherwise reset ~10 % and work back up |
 | Otherwise | Same weight, +1 rep per set (capped at the top of the range) |
 
+**One side at a time** (e.g. cable lateral raise, one-arm row, split squat): turn on *One side at a time* for the exercise. Each set then logs one weight plus reps and RIR for left and right, shown as `10 kg × 11|9  RIR 1|2`. Suggestions follow the weaker side (fewer reps to failure), so the stronger side does not run ahead. If one side is more than 10 % behind in reps to failure over the last 2–3 sessions, the exercise card and Today highlights say which side, and suggest starting with it and stopping the other side at the same reps. Gaps of 10–15 % are where inter-limb asymmetries usually start to be considered meaningful (Bishop et al., 2018, *J Sports Sci*).
+
 Across all lifts: if at least 2 lifts (and ≥ ⅓ of the ones trained in the last 3 weeks) fall more than 5 % below their recent best, the app suggests a lighter week. It is triggered by performance, not by the calendar, because the evidence for scheduled deloads is weak (Coleman et al., 2024).
 
 ### The evidence behind it

@@ -31,6 +31,8 @@ final class Exercise {
     /// Weight step used when the app suggests more or less load.
     var increment: Double
     var isArchived: Bool = false
+    /// One arm or leg at a time. Sets then log reps and RIR per side.
+    var isUnilateral: Bool = false
     var createdAt: Date = Date()
 
     @Relationship(deleteRule: .nullify, inverse: \PlanItem.exercise)
@@ -145,9 +147,13 @@ final class SetEntry {
     var position: Int
     /// Bar/machine weight in kg. For bodyweight exercises this is the added weight.
     var weight: Double
+    /// Left side for unilateral sets.
     var reps: Int
-    /// Reps in reserve. 5 means "5 or more".
+    /// Reps in reserve. 5 means "5 or more". Left side for unilateral sets.
     var rir: Int
+    /// Right side of a unilateral set, nil for sets done with both sides together.
+    var repsRight: Int? = nil
+    var rirRight: Int? = nil
     var loggedAt: Date = Date()
     var entry: SessionExercise?
 
@@ -156,6 +162,13 @@ final class SetEntry {
         self.weight = weight
         self.reps = reps
         self.rir = rir
+    }
+
+    var value: SetValue {
+        guard let repsRight else { return SetValue(weight: weight, reps: reps, rir: rir) }
+        return SetValue(weight: weight,
+                        left: SideEffort(reps: reps, rir: rir),
+                        right: SideEffort(reps: repsRight, rir: rirRight ?? rir))
     }
 }
 

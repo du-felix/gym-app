@@ -203,7 +203,7 @@ struct ExerciseDetailView: View {
                         }
                         .font(.subheadline)
                         Text(exposure.sets.map {
-                            "\(weightText($0.weight, bodyweight: exercise.isBodyweight))×\($0.reps) @\(rirText($0.rir))"
+                            "\(weightText($0.weight, bodyweight: exercise.isBodyweight))×\(repsText($0)) @\(rirsText($0))"
                         }.joined(separator: "   "))
                             .font(.footnote.monospacedDigit())
                             .foregroundStyle(.secondary)

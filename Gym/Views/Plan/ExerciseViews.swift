@@ -103,6 +103,7 @@ struct ExerciseForm: View {
     @State private var muscle = Muscle.chest
     @State private var equipment = Equipment.barbell
     @State private var increment = 2.5
+    @State private var unilateral = false
     @State private var loaded = false
 
     var body: some View {
@@ -113,6 +114,11 @@ struct ExerciseForm: View {
             }
             Picker("Equipment", selection: $equipment) {
                 ForEach(Equipment.allCases) { Text($0.label).tag($0) }
+            }
+            Section {
+                Toggle("One side at a time", isOn: $unilateral)
+            } footer: {
+                Text("Log reps and RIR for left and right in each set. Suggestions follow the weaker side.")
             }
             Section {
                 Stepper(value: $increment, in: 0.25...20, step: 0.25) {
@@ -161,6 +167,7 @@ struct ExerciseForm: View {
             muscle = exercise.muscle
             equipment = exercise.equipment
             increment = exercise.increment
+            unilateral = exercise.isUnilateral
         } else {
             name = initialName
         }
@@ -173,9 +180,11 @@ struct ExerciseForm: View {
             exercise.muscle = muscle
             exercise.equipment = equipment
             exercise.increment = increment
+            exercise.isUnilateral = unilateral
             dismiss()
         } else {
             let created = Exercise(name: trimmed, muscle: muscle, equipment: equipment, increment: increment)
+            created.isUnilateral = unilateral
             context.insert(created)
             try? context.save()
             dismiss()

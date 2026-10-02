@@ -24,7 +24,7 @@ struct SessionSummary {
         exercises = entries.count
         sets = entries.reduce(0) { $0 + $1.sets.count }
         volume = entries.reduce(0) { total, entry in
-            total + entry.sets.reduce(0) { $0 + $1.weight * Double($1.reps) }
+            total + entry.sets.reduce(0) { $0 + $1.weight * Double($1.value.totalReps) }
         }
 
         var records: [Record] = []

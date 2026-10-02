@@ -10,10 +10,40 @@ import Foundation
 //     so the next session lands back inside the range, and to track strength over time.
 //   * Stalls and performance drops are detected from the same estimate.
 
-struct SetValue: Hashable {
-    var weight: Double
+struct SideEffort: Hashable {
     var reps: Int
     var rir: Int
+
+    var repsToFailure: Int { reps + max(rir, 0) }
+}
+
+struct SetValue: Hashable {
+    struct Sides: Hashable {
+        var left: SideEffort
+        var right: SideEffort
+    }
+
+    var weight: Double
+    /// For unilateral sets this is the weaker side, so progression waits for it.
+    var reps: Int
+    var rir: Int
+    /// Both sides of a unilateral set (one arm or leg at a time), nil otherwise.
+    var sides: Sides? = nil
+
+    init(weight: Double, reps: Int, rir: Int) {
+        self.weight = weight
+        self.reps = reps
+        self.rir = rir
+    }
+
+    init(weight: Double, left: SideEffort, right: SideEffort) {
+        let weaker = (left.repsToFailure, left.reps) <= (right.repsToFailure, right.reps) ? left : right
+        self.init(weight: weight, reps: weaker.reps, rir: weaker.rir)
+        sides = Sides(left: left, right: right)
+    }
+
+    /// Reps across both sides, for volume.
+    var totalReps: Int { sides.map { $0.left.reps + $0.right.reps } ?? reps }
 }
 
 /// All sets of one exercise in one session.
@@ -36,7 +66,7 @@ struct Exposure {
     }
 
     var volume: Double {
-        sets.reduce(0) { $0 + ($1.weight + loadOffset) * Double($1.reps) }
+        sets.reduce(0) { $0 + ($1.weight + loadOffset) * Double($1.totalReps) }
     }
 }
 
@@ -278,4 +308,42 @@ enum Progression {
 extension Double {
     /// 82.5 → "82.5", 80 → "80"
     var kg: String { formatted(.number.grouping(.never).precision(.fractionLength(0...2))) }
+}
+
+/// Left/right comparison for unilateral exercises.
+enum Balance {
+    enum Side: String {
+        case left, right
+        var label: String { rawValue.capitalized }
+        var other: Side { self == .left ? .right : .left }
+    }
+
+    struct Gap {
+        let weaker: Side
+        /// Average reps-to-failure difference per set.
+        let reps: Double
+        /// Difference relative to the stronger side.
+        let percent: Double
+    }
+
+    /// Asymmetries above roughly 10–15 % are the usual point where they get flagged
+    /// (Bishop et al., 2018). Smaller gaps are within day-to-day noise of RIR estimates.
+    static let threshold = 0.10
+
+    /// Gap over the last three sessions with unilateral sets. Needs at least two sessions,
+    /// so one off day does not trigger it.
+    static func gap(_ history: [Exposure]) -> Gap? {
+        let recent = history.filter { $0.sets.contains { $0.sides != nil } }.suffix(3)
+        guard recent.count >= 2 else { return nil }
+        let pairs = recent.flatMap(\.sets).compactMap(\.sides)
+        let left = Double(pairs.reduce(0) { $0 + $1.left.repsToFailure })
+        let right = Double(pairs.reduce(0) { $0 + $1.right.repsToFailure })
+        let stronger = max(left, right)
+        guard stronger > 0 else { return nil }
+        let percent = abs(left - right) / stronger
+        guard percent >= threshold else { return nil }
+        return Gap(weaker: left < right ? .left : .right,
+                   reps: abs(left - right) / Double(pairs.count),
+                   percent: percent)
+    }
 }

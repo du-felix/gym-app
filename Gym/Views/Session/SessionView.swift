@@ -9,6 +9,8 @@ struct SetEditorTarget: Identifiable {
     let weight: Double
     let reps: Int
     let rir: Int
+    /// Right side for unilateral exercises, nil otherwise.
+    let right: SideEffort?
     let increment: Double
     let bodyweight: Bool
 }
@@ -114,12 +116,12 @@ struct SessionView: View {
             }
         }
         .sheet(item: $editor) { target in
-            SetEditor(target: target) { weight, reps, rir in
-                save(target, weight: weight, reps: reps, rir: rir)
+            SetEditor(target: target) { input in
+                save(target, input)
             } onDelete: {
                 if let existing = target.existing { delete(existing, from: target.entry) }
             }
-            .presentationDetents([.height(470)])
+            .presentationDetents([.height(target.right == nil ? 470 : 600)])
             .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showPicker) {
@@ -200,27 +202,32 @@ struct SessionView: View {
         let weight: Double
         let reps: Int
         let rir: Int
+        var right: SideEffort?
         if let previous = done.last {
             weight = previous.weight
             reps = previous.reps
             rir = previous.rir
+            right = previous.value.sides?.right
         } else if let suggested = suggestion?.weight {
             weight = suggested
             reps = suggestion?.targetReps.first ?? range.lower + 1
             rir = Progression.targetRIR
         } else if let lastTime = history.last?.sets.first {
             weight = lastTime.weight
-            reps = lastTime.reps
+            reps = lastTime.sides?.left.reps ?? lastTime.reps
             rir = Progression.targetRIR
+            right = lastTime.sides.map { SideEffort(reps: $0.right.reps, rir: Progression.targetRIR) }
         } else {
             weight = 0
             reps = range.lower + 1
             rir = Progression.targetRIR
         }
+        let unilateral = entry.exercise?.isUnilateral ?? false
         editor = SetEditorTarget(
             entry: entry, existing: nil,
             title: "\(entry.displayName) · Set \(done.count + 1)",
             weight: weight, reps: reps, rir: rir,
+            right: unilateral ? (right ?? SideEffort(reps: reps, rir: rir)) : nil,
             increment: entry.exercise?.increment ?? 2.5,
             bodyweight: entry.exercise?.isBodyweight ?? false
         )
@@ -232,19 +239,25 @@ struct SessionView: View {
             entry: entry, existing: set,
             title: "\(entry.displayName) · Set \(index)",
             weight: set.weight, reps: set.reps, rir: set.rir,
+            right: set.value.sides?.right
+                ?? ((entry.exercise?.isUnilateral ?? false) ? SideEffort(reps: set.reps, rir: set.rir) : nil),
             increment: entry.exercise?.increment ?? 2.5,
             bodyweight: entry.exercise?.isBodyweight ?? false
         )
     }
 
-    private func save(_ target: SetEditorTarget, weight: Double, reps: Int, rir: Int) {
+    private func save(_ target: SetEditorTarget, _ input: SetInput) {
         if let existing = target.existing {
-            existing.weight = weight
-            existing.reps = reps
-            existing.rir = rir
+            existing.weight = input.weight
+            existing.reps = input.reps
+            existing.rir = input.rir
+            existing.repsRight = input.right?.reps
+            existing.rirRight = input.right?.rir
         } else {
             let position = (target.entry.sets.map(\.position).max() ?? -1) + 1
-            let set = SetEntry(position: position, weight: weight, reps: reps, rir: rir)
+            let set = SetEntry(position: position, weight: input.weight, reps: input.reps, rir: input.rir)
+            set.repsRight = input.right?.reps
+            set.rirRight = input.right?.rir
             context.insert(set)
             set.entry = target.entry
             loggedCount += 1
@@ -305,12 +318,18 @@ struct ExerciseCard: View {
     @FocusState private var noteFocused: Bool
 
     private var isBodyweight: Bool { entry.exercise?.isBodyweight ?? false }
+    private var isUnilateral: Bool { entry.exercise?.isUnilateral ?? false }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 Text(entry.displayName)
                     .font(.headline)
+                if isUnilateral {
+                    Text("L|R")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                }
                 Spacer()
                 Menu {
                     if entry.note.isEmpty {
@@ -382,8 +401,15 @@ struct ExerciseCard: View {
                     .lineLimit(3)
             }
 
+            if let gap = Balance.gap(history) {
+                Text("\(gap.weaker.label) side \(gap.reps.formatted(.number.precision(.fractionLength(0...1)))) reps behind. Start with it, stop the \(gap.weaker.other.rawValue) at the same reps.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             if let last = history.last {
-                Text("Last  " + last.sets.map { "\(weightText($0.weight, bodyweight: isBodyweight))×\($0.reps)" }.joined(separator: "  "))
+                Text("Last  " + last.sets.map { "\(weightText($0.weight, bodyweight: isBodyweight))×\(repsText($0))" }.joined(separator: "  "))
                     .font(.footnote.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
@@ -399,9 +425,9 @@ struct ExerciseCard: View {
                                     .frame(width: 24, alignment: .leading)
                                 Text(weightText(set.weight, bodyweight: isBodyweight))
                                     .frame(minWidth: 84, alignment: .leading)
-                                Text("× \(set.reps)")
+                                Text("× \(repsText(set.value))")
                                 Spacer()
-                                Text("RIR \(rirText(set.rir))")
+                                Text("RIR \(rirsText(set.value))")
                                     .foregroundStyle(.secondary)
                             }
                             .font(.body.monospacedDigit())

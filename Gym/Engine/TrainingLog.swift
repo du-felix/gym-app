@@ -21,7 +21,7 @@ struct TrainingLog {
             var grouped: [PersistentIdentifier: (exercise: Exercise, sets: [SetValue])] = [:]
             for entry in session.orderedEntries {
                 guard let exercise = entry.exercise else { continue }
-                let values = entry.orderedSets.map { SetValue(weight: $0.weight, reps: $0.reps, rir: $0.rir) }
+                let values = entry.orderedSets.map(\.value)
                 guard !values.isEmpty else { continue }
                 let id = exercise.persistentModelID
                 if grouped[id] == nil { grouped[id] = (exercise, []) }
@@ -46,7 +46,7 @@ struct TrainingLog {
 
     /// The live sets of a session entry as an exposure (for summaries of the current session).
     func exposure(of entry: SessionExercise, at date: Date) -> Exposure {
-        let values = entry.orderedSets.map { SetValue(weight: $0.weight, reps: $0.reps, rir: $0.rir) }
+        let values = entry.orderedSets.map(\.value)
         let offset = (entry.exercise?.isBodyweight ?? false) ? (Self.bodyweight(at: date, in: bodyweights) ?? 0) : 0
         return Exposure(date: date, sets: values, loadOffset: offset)
     }
@@ -137,6 +137,17 @@ enum Insights {
         let stalled = names.filter { Progression.isStalled($0.exposures) }.map(\.exercise.name)
         if !stalled.isEmpty {
             out.append(Insight(symbol: "pause", title: "Stalled for 3 sessions", detail: list(stalled)))
+        }
+
+        let uneven = names.compactMap { item in
+            Balance.gap(item.exposures).map { "\(item.exercise.name): \($0.weaker.rawValue) \(Int(($0.percent * 100).rounded())) % behind" }
+        }
+        if !uneven.isEmpty {
+            out.append(Insight(
+                symbol: "arrow.left.arrow.right",
+                title: "Uneven sides",
+                detail: list(uneven) + ". Start with the weaker side and stop the other at the same reps."
+            ))
         }
 
         if let rate = Analytics.weeklyRate(weights), let current = weights.last?.trend, current > 0 {

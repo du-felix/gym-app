@@ -1,18 +1,28 @@
 import SwiftUI
 
+struct SetInput {
+    var weight: Double
+    var reps: Int
+    var rir: Int
+    /// Right side, only for unilateral sets.
+    var right: SideEffort?
+}
+
 struct SetEditor: View {
     @Environment(\.dismiss) private var dismiss
     let target: SetEditorTarget
-    let onSave: (Double, Int, Int) -> Void
+    let onSave: (SetInput) -> Void
     let onDelete: () -> Void
 
     @State private var weightInput: String
     @State private var reps: Int
     @State private var rir: Int
+    @State private var repsRight: Int
+    @State private var rirRight: Int
     @FocusState private var weightFocused: Bool
 
     init(target: SetEditorTarget,
-         onSave: @escaping (Double, Int, Int) -> Void,
+         onSave: @escaping (SetInput) -> Void,
          onDelete: @escaping () -> Void) {
         self.target = target
         self.onSave = onSave
@@ -20,7 +30,11 @@ struct SetEditor: View {
         _weightInput = State(initialValue: target.weight.kg)
         _reps = State(initialValue: target.reps)
         _rir = State(initialValue: target.rir)
+        _repsRight = State(initialValue: target.right?.reps ?? target.reps)
+        _rirRight = State(initialValue: target.right?.rir ?? target.rir)
     }
+
+    private var unilateral: Bool { target.right != nil }
 
     private var weight: Double { max(0, parseNumber(weightInput) ?? target.weight) }
 
@@ -49,48 +63,32 @@ struct SetEditor: View {
                 RoundButton(symbol: "plus") { weightInput = (weight + target.increment).kg }
             }
 
-            // Reps
-            HStack {
-                RoundButton(symbol: "minus") { reps = max(0, reps - 1) }
-                Spacer()
-                VStack(spacing: 0) {
-                    Text("\(reps)")
-                        .font(.system(size: 36, weight: .semibold).monospacedDigit())
-                    Text("reps")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            if unilateral {
+                VStack(spacing: 12) {
+                    repsRow($reps, label: "left reps")
+                    rirRow($rir)
                 }
-                Spacer()
-                RoundButton(symbol: "plus") { reps += 1 }
-            }
-
-            // Reps in reserve
-            VStack(spacing: 8) {
-                HStack(spacing: 8) {
-                    ForEach(0...5, id: \.self) { value in
-                        Button { rir = value } label: {
-                            Text(rirText(value))
-                                .font(.headline.monospacedDigit())
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .foregroundStyle(rir == value ? Color(.systemBackground) : Color.primary)
-                                .background(rir == value ? Color.primary : Color(.secondarySystemBackground),
-                                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                    }
+                VStack(spacing: 12) {
+                    repsRow($repsRight, label: "right reps")
+                    rirRow($rirRight)
                 }
-                Text("Reps in reserve – how many more you could have done")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                rirCaption
+            } else {
+                repsRow($reps, label: "reps")
+                VStack(spacing: 8) {
+                    rirRow($rir)
+                    rirCaption
+                }
             }
 
             VStack(spacing: 4) {
                 Button(target.existing == nil ? "Log set" : "Save") {
-                    onSave(weight, reps, rir)
+                    onSave(SetInput(weight: weight, reps: reps, rir: rir,
+                                    right: unilateral ? SideEffort(reps: repsRight, rir: rirRight) : nil))
                     dismiss()
                 }
                 .buttonStyle(PrimaryButtonStyle())
-                .disabled(reps == 0)
+                .disabled(reps == 0 || (unilateral && repsRight == 0))
 
                 if target.existing != nil {
                     Button("Delete set", role: .destructive) {
@@ -105,11 +103,51 @@ struct SetEditor: View {
         }
         .padding(.horizontal, 24)
         .sensoryFeedback(.selection, trigger: rir)
+        .sensoryFeedback(.selection, trigger: rirRight)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
                 Button("Done") { weightFocused = false }
             }
         }
+    }
+
+    private func repsRow(_ value: Binding<Int>, label: String) -> some View {
+        HStack {
+            RoundButton(symbol: "minus") { value.wrappedValue = max(0, value.wrappedValue - 1) }
+            Spacer()
+            VStack(spacing: 0) {
+                Text("\(value.wrappedValue)")
+                    .font(.system(size: 36, weight: .semibold).monospacedDigit())
+                Text(label)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            RoundButton(symbol: "plus") { value.wrappedValue += 1 }
+        }
+    }
+
+    private func rirRow(_ selection: Binding<Int>) -> some View {
+        HStack(spacing: 8) {
+            ForEach(0...5, id: \.self) { value in
+                let selected = selection.wrappedValue == value
+                Button { selection.wrappedValue = value } label: {
+                    Text(rirText(value))
+                        .font(.headline.monospacedDigit())
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(selected ? Color(.systemBackground) : Color.primary)
+                        .background(selected ? Color.primary : Color(.secondarySystemBackground),
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var rirCaption: some View {
+        Text("Reps in reserve – how many more you could have done")
+            .font(.caption)
+            .foregroundStyle(.secondary)
     }
 }

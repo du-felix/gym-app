@@ -22,6 +22,12 @@ struct AboutView: View {
                 row("RIR is a guess",
                     "People tend to underestimate how many reps they have left, more so far from failure (Zourdos et al., 2016; Halperin et al., 2022). An occasional set to failure recalibrates you.")
             }
+            Section("One side at a time") {
+                row("Weaker side leads",
+                    "Unilateral exercises log reps and RIR for each side. Suggestions follow the weaker side, so the stronger one does not run ahead. Start each set with the weaker side and stop the other at the same reps.")
+                row("Uneven sides",
+                    "Flagged when one side is more than 10 % behind in reps to failure over your last sessions with that exercise. Gaps above 10–15 % are where they are usually considered meaningful (Bishop et al., 2018).")
+            }
             Section("Stalls and fatigue") {
                 row("Stall",
                     "Three sessions at the same weight without beating the first of them. If the muscle gets under 10 hard sets a week, add a set; otherwise drop about 10 % and work back up.")
@@ -86,20 +92,21 @@ struct ExportView: View {
 
     private func csv() -> String {
         let iso = ISO8601DateFormatter()
-        var lines = ["type,date,session,partner,exercise,set,weight_kg,reps,rir,note"]
+        var lines = ["type,date,session,partner,exercise,set,weight_kg,reps,rir,reps_right,rir_right,note"]
         for session in sessions {
             for entry in session.orderedEntries {
                 for (i, set) in entry.orderedSets.enumerated() {
                     lines.append([
                         "set", iso.string(from: session.startedAt), quote(session.name), quote(session.partners.joined(separator: "; ")),
                         quote(entry.displayName), "\(i + 1)", "\(set.weight)", "\(set.reps)", "\(set.rir)",
+                        set.repsRight.map(String.init) ?? "", set.rirRight.map(String.init) ?? "",
                         i == 0 ? quote(entry.note) : "",
                     ].joined(separator: ","))
                 }
             }
         }
         for weight in weights {
-            lines.append(["bodyweight", iso.string(from: weight.date), "", "", "", "", "\(weight.kg)", "", "", ""].joined(separator: ","))
+            lines.append(["bodyweight", iso.string(from: weight.date), "", "", "", "", "\(weight.kg)", "", "", "", "", ""].joined(separator: ","))
         }
         return lines.joined(separator: "\n")
     }

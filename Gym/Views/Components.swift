@@ -99,6 +99,15 @@ struct RoundButton: View {
 
 func rirText(_ rir: Int) -> String { rir >= 5 ? "5+" : "\(rir)" }
 
+/// "10" or, for unilateral sets, "11|9" (left|right).
+func repsText(_ set: SetValue) -> String {
+    set.sides.map { "\($0.left.reps)|\($0.right.reps)" } ?? "\(set.reps)"
+}
+
+func rirsText(_ set: SetValue) -> String {
+    set.sides.map { "\(rirText($0.left.rir))|\(rirText($0.right.rir))" } ?? rirText(set.rir)
+}
+
 func weightText(_ weight: Double, bodyweight: Bool) -> String {
     guard bodyweight else { return "\(weight.kg) kg" }
     return weight == 0 ? "BW" : "BW +\(weight.kg)"
