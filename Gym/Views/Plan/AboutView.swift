@@ -86,19 +86,20 @@ struct ExportView: View {
 
     private func csv() -> String {
         let iso = ISO8601DateFormatter()
-        var lines = ["type,date,session,exercise,set,weight_kg,reps,rir"]
+        var lines = ["type,date,session,partner,exercise,set,weight_kg,reps,rir,note"]
         for session in sessions {
             for entry in session.orderedEntries {
                 for (i, set) in entry.orderedSets.enumerated() {
                     lines.append([
-                        "set", iso.string(from: session.startedAt), quote(session.name), quote(entry.displayName),
-                        "\(i + 1)", "\(set.weight)", "\(set.reps)", "\(set.rir)",
+                        "set", iso.string(from: session.startedAt), quote(session.name), quote(session.partners.joined(separator: "; ")),
+                        quote(entry.displayName), "\(i + 1)", "\(set.weight)", "\(set.reps)", "\(set.rir)",
+                        i == 0 ? quote(entry.note) : "",
                     ].joined(separator: ","))
                 }
             }
         }
         for weight in weights {
-            lines.append(["bodyweight", iso.string(from: weight.date), "", "", "", "\(weight.kg)", "", ""].joined(separator: ","))
+            lines.append(["bodyweight", iso.string(from: weight.date), "", "", "", "", "\(weight.kg)", "", "", ""].joined(separator: ","))
         }
         return lines.joined(separator: "\n")
     }

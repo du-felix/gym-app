@@ -142,7 +142,8 @@ struct HomeView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(last.name)
                                 .font(.body.weight(.medium))
-                            Text("\(last.startedAt.formatted(.relative(presentation: .named))) · \(last.setCount) sets")
+                            Text("\(last.startedAt.formatted(.relative(presentation: .named))) · \(last.setCount) sets"
+                                 + (last.partners.isEmpty ? "" : " · with \(last.partnersText)"))
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
@@ -177,7 +178,8 @@ struct HistoryView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(session.name)
-                            Text(session.startedAt.formatted(date: .abbreviated, time: .shortened))
+                            Text(session.startedAt.formatted(date: .abbreviated, time: .shortened)
+                                 + (session.partners.isEmpty ? "" : " · with \(session.partnersText)"))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }

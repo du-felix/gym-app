@@ -100,6 +100,8 @@ final class WorkoutSession {
     /// nil while the session is in progress.
     var endedAt: Date?
     var splitDay: SplitDay?
+    /// Who you trained with. Empty means alone.
+    var partners: [String] = []
 
     @Relationship(deleteRule: .cascade, inverse: \SessionExercise.session)
     var entries: [SessionExercise] = []
@@ -111,6 +113,7 @@ final class WorkoutSession {
 
     var orderedEntries: [SessionExercise] { entries.sorted { $0.position < $1.position } }
     var setCount: Int { entries.reduce(0) { $0 + $1.sets.count } }
+    var partnersText: String { ListFormatter.localizedString(byJoining: partners) }
 }
 
 @Model
@@ -119,6 +122,8 @@ final class SessionExercise {
     /// Snapshot of the name, so history stays readable if the exercise is renamed.
     var exerciseName: String
     var targetSets: Int = 0
+    /// Free text, e.g. "left shoulder clicked on the last set".
+    var note: String = ""
     var session: WorkoutSession?
     var exercise: Exercise?
 

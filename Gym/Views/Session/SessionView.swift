@@ -30,8 +30,26 @@ struct SessionView: View {
     @State private var summary: SessionSummary?
     @State private var discarded = false
     @State private var loggedCount = 0
+    @State private var showPartners = false
 
     private var range: RepRange { RepRange(lower: repMin, upper: repMax) }
+
+    /// Partners from earlier sessions, most recent first.
+    private var knownPartners: [String] {
+        var seen = Set<String>()
+        return finished.reversed().flatMap(\.partners).filter { seen.insert($0).inserted }
+    }
+
+    /// The note left on this exercise the last time it was trained, if any.
+    private func lastNote(for exercise: Exercise?) -> String? {
+        guard let exercise else { return nil }
+        for past in finished.reversed() where past.startedAt < session.startedAt {
+            if let entry = past.entries.first(where: { $0.exercise == exercise && !$0.sets.isEmpty }) {
+                return entry.note.isEmpty ? nil : entry.note
+            }
+        }
+        return nil
+    }
     /// Editing an already finished session from history.
     private var isPast: Bool { session.endedAt != nil && summary == nil }
 
@@ -114,12 +132,20 @@ struct SessionView: View {
         } message: {
             Text("All sets logged in it are deleted.")
         }
+        .sheet(isPresented: $showPartners) {
+            PartnerPicker(selected: $session.partners, known: knownPartners)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+                .onDisappear { try? context.save() }
+        }
         .sensoryFeedback(.success, trigger: loggedCount)
     }
 
     private func exerciseList(log: TrainingLog) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
+                partnerRow
+                Divider()
                 ForEach(session.orderedEntries) { entry in
                     let history = entry.exercise.map { log.exposures(for: $0) } ?? []
                     let suggestion = entry.exercise.map { log.suggestion(for: $0, range: range) }
@@ -127,6 +153,7 @@ struct SessionView: View {
                         entry: entry,
                         history: history,
                         suggestion: suggestion,
+                        lastNote: lastNote(for: entry.exercise),
                         onAddSet: { addSet(to: entry, history: history, suggestion: suggestion) },
                         onEditSet: { edit($0, in: entry) },
                         onRemove: { remove(entry) }
@@ -146,7 +173,27 @@ struct SessionView: View {
         .scrollDismissesKeyboard(.immediately)
     }
 
+    private var partnerRow: some View {
+        Button { showPartners = true } label: {
+            HStack {
+                Text("With")
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text(session.partners.isEmpty ? "Alone" : session.partnersText)
+                    .lineLimit(1)
+                Image(systemName: "chevron.right")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+            .font(.subheadline)
+            .padding(.vertical, 14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     // MARK: Actions
+
 
     private func addSet(to entry: SessionExercise, history: [Exposure], suggestion: Suggestion?) {
         let done = entry.orderedSets
@@ -245,14 +292,17 @@ struct SessionView: View {
 }
 
 struct ExerciseCard: View {
-    let entry: SessionExercise
+    @Bindable var entry: SessionExercise
     let history: [Exposure]
     let suggestion: Suggestion?
+    let lastNote: String?
     let onAddSet: () -> Void
     let onEditSet: (SetEntry) -> Void
     let onRemove: () -> Void
 
     @State private var expanded = false
+    @State private var writingNote = false
+    @FocusState private var noteFocused: Bool
 
     private var isBodyweight: Bool { entry.exercise?.isBodyweight ?? false }
 
@@ -263,6 +313,11 @@ struct ExerciseCard: View {
                     .font(.headline)
                 Spacer()
                 Menu {
+                    if entry.note.isEmpty {
+                        Button("Add note", systemImage: "square.and.pencil") {
+                            writingNote = true
+                        }
+                    }
                     Button("Remove exercise", systemImage: "trash", role: .destructive, action: onRemove)
                 } label: {
                     Image(systemName: "ellipsis")
@@ -301,6 +356,30 @@ struct ExerciseCard: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+            }
+
+            if writingNote || !entry.note.isEmpty {
+                TextField("Note, e.g. shoulder felt off", text: $entry.note, axis: .vertical)
+                    .font(.subheadline)
+                    .focused($noteFocused)
+                    .onAppear { if writingNote { noteFocused = true } }
+                    .onChange(of: noteFocused) { _, focused in
+                        if !focused {
+                            entry.note = entry.note.trimmingCharacters(in: .whitespacesAndNewlines)
+                            writingNote = false
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(Color(.secondarySystemBackground),
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+
+            if let lastNote {
+                Text("Last note  " + lastNote)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
             }
 
             if let last = history.last {
@@ -355,5 +434,91 @@ struct ExerciseCard: View {
         let load = weightText(weight, bodyweight: isBodyweight)
         guard !suggestion.targetReps.isEmpty else { return load }
         return load + " × " + suggestion.targetReps.map(String.init).joined(separator: "·")
+    }
+}
+
+/// Multi-select list of training partners. Names come from earlier sessions plus any typed here.
+struct PartnerPicker: View {
+    @Environment(\.dismiss) private var dismiss
+    @Binding var selected: [String]
+    let known: [String]
+
+    @State private var added: [String] = []
+    @State private var newName = ""
+    @FocusState private var typing: Bool
+
+    private var names: [String] {
+        var seen = Set<String>()
+        return (selected + added + known).filter { seen.insert($0).inserted }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(names, id: \.self) { name in
+                        Button { toggle(name) } label: {
+                            HStack {
+                                Text(name)
+                                Spacer()
+                                if selected.contains(name) {
+                                    Image(systemName: "checkmark")
+                                        .fontWeight(.semibold)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    HStack {
+                        Image(systemName: "plus")
+                            .foregroundStyle(.secondary)
+                        TextField("Add name", text: $newName)
+                            .textInputAutocapitalization(.words)
+                            .submitLabel(.done)
+                            .focused($typing)
+                            .onSubmit {
+                                add()
+                                typing = true
+                            }
+                    }
+                } footer: {
+                    if selected.isEmpty { Text("Nobody selected means you trained alone.") }
+                }
+            }
+            .navigationTitle("Trained with")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    if !selected.isEmpty {
+                        Button("Clear") { selected = [] }
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") {
+                        add()
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                }
+            }
+        }
+        .tint(.primary)
+    }
+
+    private func toggle(_ name: String) {
+        if let index = selected.firstIndex(of: name) {
+            selected.remove(at: index)
+        } else {
+            selected.append(name)
+        }
+    }
+
+    private func add() {
+        let name = newName.trimmingCharacters(in: .whitespaces)
+        newName = ""
+        guard !name.isEmpty else { return }
+        if !names.contains(name) { added.append(name) }
+        if !selected.contains(name) { selected.append(name) }
     }
 }
