@@ -21,7 +21,7 @@ struct TrainingLog {
             var grouped: [PersistentIdentifier: (exercise: Exercise, sets: [SetValue])] = [:]
             for entry in session.orderedEntries {
                 guard let exercise = entry.exercise else { continue }
-                let values = entry.orderedSets.map(\.value)
+                let values = entry.workingSets.map(\.value)
                 guard !values.isEmpty else { continue }
                 let id = exercise.persistentModelID
                 if grouped[id] == nil { grouped[id] = (exercise, []) }
@@ -46,7 +46,7 @@ struct TrainingLog {
 
     /// The live sets of a session entry as an exposure (for summaries of the current session).
     func exposure(of entry: SessionExercise, at date: Date) -> Exposure {
-        let values = entry.orderedSets.map(\.value)
+        let values = entry.workingSets.map(\.value)
         let offset = (entry.exercise?.isBodyweight ?? false) ? (Self.bodyweight(at: date, in: bodyweights) ?? 0) : 0
         return Exposure(date: date, sets: values, loadOffset: offset)
     }
@@ -107,27 +107,6 @@ enum Insights {
             ))
         }
 
-        // New bests in the last 7 days.
-        var records: [(name: String, value: Double, gain: Double)] = []
-        for item in active {
-            let history = item.exposures
-            for (i, exposure) in history.enumerated() where i > 0 && exposure.date >= now.addingTimeInterval(-7 * Analytics.day) {
-                let previous = history[..<i].map(\.bestE1RM).max() ?? 0
-                if previous > 0, exposure.bestE1RM > previous {
-                    records.append((item.exercise.name, exposure.bestE1RM, exposure.bestE1RM - previous))
-                }
-            }
-        }
-        var seen = Set<String>()
-        for record in records.sorted(by: { $0.gain > $1.gain }) where seen.insert(record.name).inserted {
-            guard seen.count <= 3 else { break }
-            out.append(Insight(
-                symbol: "star",
-                title: "New best: \(record.name)",
-                detail: "Estimated 1RM \(record.value.kg) kg (+\(record.gain.kg))"
-            ))
-        }
-
         let names = active.sorted { $0.exercise.name < $1.exercise.name }
         let ready = names.filter { log.suggestion(for: $0.exercise, range: range).kind == .increase }.map(\.exercise.name)
         if !ready.isEmpty {
@@ -169,7 +148,23 @@ enum Insights {
         return out
     }
 
-    private static func list(_ names: [String]) -> String {
+    /// Exercises with a new best estimated 1RM in the last `days` days, biggest gain first.
+    static func newBests(log: TrainingLog, days: Int = 7, now: Date = .now) -> [String] {
+        let start = now.addingTimeInterval(-Double(days) * Analytics.day)
+        var gains: [(name: String, gain: Double)] = []
+        for item in log.items {
+            let history = item.exposures
+            var best = 0.0
+            for (i, exposure) in history.enumerated() where i > 0 && exposure.date >= start {
+                let previous = history[..<i].map(\.bestE1RM).max() ?? 0
+                if previous > 0, exposure.bestE1RM > previous { best = max(best, exposure.bestE1RM / previous - 1) }
+            }
+            if best > 0 { gains.append((item.exercise.name, best)) }
+        }
+        return gains.sorted { $0.gain > $1.gain }.map(\.name)
+    }
+
+    static func list(_ names: [String]) -> String {
         let shown = names.prefix(4).joined(separator: ", ")
         return names.count > 4 ? shown + " +\(names.count - 4)" : shown
     }

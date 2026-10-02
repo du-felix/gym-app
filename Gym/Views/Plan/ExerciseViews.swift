@@ -104,6 +104,7 @@ struct ExerciseForm: View {
     @State private var equipment = Equipment.barbell
     @State private var increment = 2.5
     @State private var unilateral = false
+    @State private var compound = false
     @State private var loaded = false
 
     var body: some View {
@@ -114,6 +115,11 @@ struct ExerciseForm: View {
             }
             Picker("Equipment", selection: $equipment) {
                 ForEach(Equipment.allCases) { Text($0.label).tag($0) }
+            }
+            Section {
+                Toggle("Compound lift", isOn: $compound)
+            } footer: {
+                Text("Multi-joint lifts like squats, deadlifts and presses get a ramp of warm-up sets, longest for heavy barbell and dumbbell work.")
             }
             Section {
                 Toggle("One side at a time", isOn: $unilateral)
@@ -168,6 +174,7 @@ struct ExerciseForm: View {
             equipment = exercise.equipment
             increment = exercise.increment
             unilateral = exercise.isUnilateral
+            compound = exercise.isCompound
         } else {
             name = initialName
         }
@@ -181,10 +188,12 @@ struct ExerciseForm: View {
             exercise.equipment = equipment
             exercise.increment = increment
             exercise.isUnilateral = unilateral
+            exercise.isCompound = compound
             dismiss()
         } else {
             let created = Exercise(name: trimmed, muscle: muscle, equipment: equipment, increment: increment)
             created.isUnilateral = unilateral
+            created.isCompound = compound
             context.insert(created)
             try? context.save()
             dismiss()

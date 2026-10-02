@@ -12,7 +12,9 @@ struct SessionSummary {
     let duration: TimeInterval
     let exercises: Int
     let sets: Int
-    let volume: Double
+    /// Median change in estimated 1RM against the last time each exercise was trained.
+    /// nil when none of today's exercises has history.
+    let progress: Double?
     let records: [Record]
 
     @MainActor
@@ -20,23 +22,26 @@ struct SessionSummary {
         let now = Date.now
         name = session.name
         duration = now.timeIntervalSince(session.startedAt)
-        let entries = session.orderedEntries.filter { !$0.sets.isEmpty }
+        let entries = session.orderedEntries.filter { !$0.workingSets.isEmpty }
         exercises = entries.count
-        sets = entries.reduce(0) { $0 + $1.sets.count }
-        volume = entries.reduce(0) { total, entry in
-            total + entry.sets.reduce(0) { $0 + $1.weight * Double($1.value.totalReps) }
-        }
+        sets = entries.reduce(0) { $0 + $1.workingSets.count }
 
         var records: [Record] = []
+        var changes: [Double] = []
         for entry in entries {
             guard let exercise = entry.exercise else { continue }
             let current = log.exposure(of: entry, at: session.startedAt).bestE1RM
-            let previous = log.exposures(for: exercise).map(\.bestE1RM).max() ?? 0
+            let history = log.exposures(for: exercise)
+            if let last = history.last?.bestE1RM, last > 0, current > 0 {
+                changes.append(current / last - 1)
+            }
+            let previous = history.map(\.bestE1RM).max() ?? 0
             if previous > 0, current > previous {
                 records.append(Record(name: exercise.name, e1RM: current, previous: previous))
             }
         }
         self.records = records
+        progress = Analytics.median(changes)
     }
 }
 
@@ -57,8 +62,11 @@ struct SessionSummaryView: View {
 
             HStack(alignment: .top, spacing: 12) {
                 Stat(title: "Time", value: Duration.seconds(summary.duration).formatted(.time(pattern: .hourMinute)))
-                Stat(title: "Sets", value: "\(summary.sets)", caption: "\(summary.exercises) exercises")
-                Stat(title: "Volume", value: summary.volume.formatted(.number.precision(.fractionLength(0))), caption: "kg")
+                Stat(title: "Sets", value: "\(summary.sets)",
+                     caption: "\(summary.exercises) \(summary.exercises == 1 ? "exercise" : "exercises")")
+                Stat(title: "Strength",
+                     value: summary.progress.map { $0.formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always())) } ?? "–",
+                     caption: summary.progress == nil ? "first time" : "vs last time")
             }
 
             VStack(alignment: .leading, spacing: 0) {
@@ -74,9 +82,9 @@ struct SessionSummaryView: View {
                     HStack {
                         Text(record.name)
                         Spacer()
-                        Text("\(record.e1RM.kg) kg")
+                        Text("\(record.e1RM.formatted(.number.precision(.fractionLength(0...1)))) kg")
                             .monospacedDigit()
-                        Text("+\((record.e1RM - record.previous).kg)")
+                        Text("+\((record.e1RM - record.previous).formatted(.number.precision(.fractionLength(1)))) kg")
                             .font(.footnote.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }

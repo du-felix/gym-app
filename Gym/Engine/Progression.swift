@@ -347,3 +347,46 @@ enum Balance {
                    percent: percent)
     }
 }
+
+/// Ramp-up sets before the working sets. They are logged but never count for progression,
+/// strength or volume.
+///
+/// A few sets of the same lift at rising loads prepare the movement and let the first working
+/// set reach its usual reps. Reps drop as the load rises so the ramp adds little fatigue.
+/// Heavy free-weight compounds (squat, deadlift, bench) get the longest ramp; a muscle already
+/// worked earlier in the session needs at most one feeler set.
+enum Warmup {
+    enum Kind {
+        case freeWeightCompound, compound, isolation
+    }
+
+    static func plan(working: Double, increment: Double, kind: Kind,
+                     muscleWarm: Bool, minimum: Double = 0) -> [SetValue] {
+        guard working > 0, increment > 0 else { return [] }
+        let steps: [(Double, Int)]
+        switch kind {
+        case .freeWeightCompound:
+            if muscleWarm {
+                steps = [(0.7, 4)]
+            } else if working >= 100 {
+                steps = [(0.4, 8), (0.6, 5), (0.75, 3), (0.9, 1)]
+            } else if working >= 60 {
+                steps = [(0.5, 8), (0.7, 5), (0.85, 2)]
+            } else {
+                steps = [(0.5, 8), (0.75, 4)]
+            }
+        case .compound:
+            steps = muscleWarm ? [] : [(0.5, 10), (0.75, 5)]
+        case .isolation:
+            steps = muscleWarm ? [] : [(0.5, 10)]
+        }
+        var out: [SetValue] = []
+        for (fraction, reps) in steps {
+            let rounded = (working * fraction / increment + 1e-9).rounded(.down) * increment
+            let weight = max(minimum, rounded)
+            guard weight > 0, weight < working - 1e-9, weight > (out.last?.weight ?? 0) + 1e-9 else { continue }
+            out.append(SetValue(weight: weight, reps: reps, rir: 5))
+        }
+        return out
+    }
+}

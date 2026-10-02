@@ -60,23 +60,38 @@ enum Seed {
     /// Usually done one side at a time.
     static let unilateral: Set<String> = ["Cable Lateral Raise", "One-Arm Dumbbell Row", "Bulgarian Split Squat"]
 
+    /// Multi-joint lifts, which get a full warm-up ramp.
+    static let compound: Set<String> = [
+        "Bench Press", "Incline Bench Press", "Dumbbell Bench Press", "Incline Dumbbell Press",
+        "Machine Chest Press", "Dips", "Pull-up", "Lat Pulldown", "Barbell Row", "Chest-Supported Row",
+        "Seated Cable Row", "One-Arm Dumbbell Row", "Deadlift", "Overhead Press", "Dumbbell Shoulder Press",
+        "Close-Grip Bench Press", "Back Squat", "Hack Squat", "Leg Press", "Bulgarian Split Squat",
+        "Romanian Deadlift", "Hip Thrust",
+    ]
+
     @MainActor
     static func ensureLibrary(_ context: ModelContext) {
+        let defaults = UserDefaults.standard
         let count = (try? context.fetchCount(FetchDescriptor<Exercise>())) ?? 0
         if count == 0 {
             for (name, muscle, equipment) in library {
                 let exercise = Exercise(name: name, muscle: muscle, equipment: equipment)
                 exercise.isUnilateral = unilateral.contains(name)
+                exercise.isCompound = compound.contains(name)
                 context.insert(exercise)
             }
-        } else if !UserDefaults.standard.bool(forKey: "unilateralDefaults") {
-            // Libraries created before the unilateral flag existed.
+        } else {
+            // Libraries created before these flags existed.
             let existing = (try? context.fetch(FetchDescriptor<Exercise>())) ?? []
-            for exercise in existing where unilateral.contains(exercise.name) {
-                exercise.isUnilateral = true
+            if !defaults.bool(forKey: "unilateralDefaults") {
+                for exercise in existing where unilateral.contains(exercise.name) { exercise.isUnilateral = true }
+            }
+            if !defaults.bool(forKey: "compoundDefaults") {
+                for exercise in existing where compound.contains(exercise.name) { exercise.isCompound = true }
             }
         }
-        UserDefaults.standard.set(true, forKey: "unilateralDefaults")
+        defaults.set(true, forKey: "unilateralDefaults")
+        defaults.set(true, forKey: "compoundDefaults")
         try? context.save()
     }
 
@@ -154,6 +169,37 @@ enum Sessions {
         context.insert(entry)
         entry.exercise = exercise
         entry.session = session
+    }
+
+    /// Ends a session outside the session screen. Exercises without sets are dropped,
+    /// and a session with no sets at all is deleted.
+    static func finish(_ session: WorkoutSession, at end: Date = .now, context: ModelContext) {
+        for entry in session.entries where entry.workingSets.isEmpty {
+            session.entries.removeAll { $0 == entry }
+            context.delete(entry)
+        }
+        if session.entries.isEmpty {
+            context.delete(session)
+        } else {
+            session.endedAt = end
+        }
+        try? context.save()
+    }
+
+    /// A session with nothing logged for this long counts as forgotten.
+    static let idleLimit: TimeInterval = 60 * 60
+
+    static func idle(context: ModelContext, now: Date = .now) -> [WorkoutSession] {
+        let active = (try? context.fetch(FetchDescriptor<WorkoutSession>(predicate: #Predicate { $0.endedAt == nil }))) ?? []
+        return active.filter { now.timeIntervalSince($0.lastActivity) >= idleLimit }
+    }
+
+    /// Ends forgotten sessions at their last logged set, so the duration reflects the actual
+    /// workout rather than the time until the app was opened again.
+    static func finishIdle(context: ModelContext, now: Date = .now) {
+        for session in idle(context: context, now: now) {
+            finish(session, at: session.lastActivity, context: context)
+        }
     }
 
     /// The split day after the one trained most recently.

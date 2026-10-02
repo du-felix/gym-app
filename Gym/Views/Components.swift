@@ -116,3 +116,9 @@ func weightText(_ weight: Double, bodyweight: Bool) -> String {
 func parseNumber(_ text: String) -> Double? {
     Double(text.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces))
 }
+
+/// "47 min" or "1 h 12 min".
+func durationText(_ seconds: TimeInterval) -> String {
+    let minutes = max(0, Int((seconds / 60).rounded()))
+    return minutes < 60 ? "\(minutes) min" : "\(minutes / 60) h \(minutes % 60) min"
+}

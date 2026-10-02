@@ -23,6 +23,35 @@ enum Analytics {
         return after / before - 1
     }
 
+    struct IndexPoint: Identifiable {
+        var id: Date { week }
+        let week: Date
+        let change: Double
+    }
+
+    /// Overall strength over the last `weeks` weeks as one line. Each exercise is compared with
+    /// its own baseline (the last session before the window, or its first one inside it), and
+    /// each week shows the median change of the exercises trained that week. Weeks without
+    /// training are left out.
+    static func strengthIndex(_ histories: [[Exposure]], weeks: Int = 12, now: Date = .now) -> [IndexPoint] {
+        let calendar = Calendar.current
+        guard let thisWeek = calendar.dateInterval(of: .weekOfYear, for: now)?.start,
+              let start = calendar.date(byAdding: .weekOfYear, value: -(weeks - 1), to: thisWeek) else { return [] }
+        var perWeek: [Date: [Double]] = [:]
+        for history in histories {
+            let inside = history.filter { $0.date >= start }
+            guard let baseline = (history.last { $0.date < start } ?? inside.first)?.bestE1RM, baseline > 0 else { continue }
+            var best: [Date: Double] = [:]
+            for exposure in inside {
+                guard let week = calendar.dateInterval(of: .weekOfYear, for: exposure.date)?.start else { continue }
+                best[week] = max(best[week] ?? 0, exposure.bestE1RM)
+            }
+            for (week, value) in best { perWeek[week, default: []].append(value / baseline - 1) }
+        }
+        return perWeek.compactMap { week, values in median(values).map { IndexPoint(week: week, change: $0) } }
+            .sorted { $0.week < $1.week }
+    }
+
     /// Median change across all exercises with enough data.
     static func strengthChange(_ histories: [[Exposure]], days: Int, now: Date = .now) -> Double? {
         median(histories.compactMap { change($0, days: days, now: now) })

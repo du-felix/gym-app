@@ -33,6 +33,8 @@ final class Exercise {
     var isArchived: Bool = false
     /// One arm or leg at a time. Sets then log reps and RIR per side.
     var isUnilateral: Bool = false
+    /// Multi-joint lift (squat, bench, row...). Gets a ramp of warm-up sets.
+    var isCompound: Bool = false
     var createdAt: Date = Date()
 
     @Relationship(deleteRule: .nullify, inverse: \PlanItem.exercise)
@@ -59,6 +61,11 @@ final class Exercise {
     }
 
     var isBodyweight: Bool { equipment == .bodyweight }
+
+    var warmupKind: Warmup.Kind {
+        guard isCompound else { return .isolation }
+        return equipment == .barbell || equipment == .dumbbell ? .freeWeightCompound : .compound
+    }
 }
 
 /// One day of the split, e.g. "Push".
@@ -114,8 +121,12 @@ final class WorkoutSession {
     }
 
     var orderedEntries: [SessionExercise] { entries.sorted { $0.position < $1.position } }
-    var setCount: Int { entries.reduce(0) { $0 + $1.sets.count } }
+    /// Working sets only, warm-ups are not counted.
+    var setCount: Int { entries.reduce(0) { $0 + $1.workingSets.count } }
     var partnersText: String { ListFormatter.localizedString(byJoining: partners) }
+    /// When the last set was logged, or the start if nothing was logged yet.
+    var lastActivity: Date { entries.flatMap(\.sets).map(\.loggedAt).max() ?? startedAt }
+    var duration: TimeInterval? { endedAt.map { $0.timeIntervalSince(startedAt) } }
 }
 
 @Model
@@ -139,6 +150,8 @@ final class SessionExercise {
     }
 
     var orderedSets: [SetEntry] { sets.sorted { $0.position < $1.position } }
+    var workingSets: [SetEntry] { orderedSets.filter { !$0.isWarmup } }
+    var warmupSets: [SetEntry] { orderedSets.filter(\.isWarmup) }
     var displayName: String { exercise?.name ?? exerciseName }
 }
 
@@ -154,6 +167,8 @@ final class SetEntry {
     /// Right side of a unilateral set, nil for sets done with both sides together.
     var repsRight: Int? = nil
     var rirRight: Int? = nil
+    /// Ramp-up set. Kept for the record, ignored by every calculation.
+    var isWarmup: Bool = false
     var loggedAt: Date = Date()
     var entry: SessionExercise?
 

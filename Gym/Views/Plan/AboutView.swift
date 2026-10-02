@@ -22,6 +22,14 @@ struct AboutView: View {
                 row("RIR is a guess",
                     "People tend to underestimate how many reps they have left, more so far from failure (Zourdos et al., 2016; Halperin et al., 2022). An occasional set to failure recalibrates you.")
             }
+            Section("Warm-up") {
+                row("Ramp up on the same lift",
+                    "A few lighter sets of the exercise itself rehearse the movement and let the first working set reach its normal reps. Reps go down as the weight goes up, so the ramp adds little fatigue.")
+                row("How many",
+                    "Heavy barbell and dumbbell compounds get the most: 2 sets under 60 kg, 3 sets up to 100 kg (about 50 %, 70 %, 85 %), 4 sets above. Machine compounds get 2, isolation lifts 1. If the muscle was already trained earlier in the session, compounds get one feeler set at about 70 % and isolation lifts none.")
+                row("Not counted",
+                    "Warm-up sets are logged for the record only. They never count for progression, strength, volume or set totals.")
+            }
             Section("One side at a time") {
                 row("Weaker side leads",
                     "Unilateral exercises log reps and RIR for each side. Suggestions follow the weaker side, so the stronger one does not run ahead. Start each set with the weaker side and stop the other at the same reps.")
@@ -95,12 +103,14 @@ struct ExportView: View {
         var lines = ["type,date,session,partner,exercise,set,weight_kg,reps,rir,reps_right,rir_right,note"]
         for session in sessions {
             for entry in session.orderedEntries {
-                for (i, set) in entry.orderedSets.enumerated() {
+                let numbered = entry.warmupSets.enumerated().map { ($0.offset, $0.element) }
+                    + entry.workingSets.enumerated().map { ($0.offset, $0.element) }
+                for (n, (i, set)) in numbered.enumerated() {
                     lines.append([
-                        "set", iso.string(from: session.startedAt), quote(session.name), quote(session.partners.joined(separator: "; ")),
+                        set.isWarmup ? "warmup" : "set", iso.string(from: session.startedAt), quote(session.name), quote(session.partners.joined(separator: "; ")),
                         quote(entry.displayName), "\(i + 1)", "\(set.weight)", "\(set.reps)", "\(set.rir)",
                         set.repsRight.map(String.init) ?? "", set.rirRight.map(String.init) ?? "",
-                        i == 0 ? quote(entry.note) : "",
+                        n == 0 ? quote(entry.note) : "",
                     ].joined(separator: ","))
                 }
             }

@@ -63,7 +63,9 @@ struct SetEditor: View {
                 RoundButton(symbol: "plus") { weightInput = (weight + target.increment).kg }
             }
 
-            if unilateral {
+            if target.warmup {
+                repsRow($reps, label: "reps")
+            } else if unilateral {
                 VStack(spacing: 12) {
                     repsRow($reps, label: "left reps")
                     rirRow($rir)

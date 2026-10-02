@@ -13,6 +13,7 @@ struct SetEditorTarget: Identifiable {
     let right: SideEffort?
     let increment: Double
     let bodyweight: Bool
+    var warmup = false
 }
 
 struct SessionView: View {
@@ -46,7 +47,7 @@ struct SessionView: View {
     private func lastNote(for exercise: Exercise?) -> String? {
         guard let exercise else { return nil }
         for past in finished.reversed() where past.startedAt < session.startedAt {
-            if let entry = past.entries.first(where: { $0.exercise == exercise && !$0.sets.isEmpty }) {
+            if let entry = past.entries.first(where: { $0.exercise == exercise && !$0.workingSets.isEmpty }) {
                 return entry.note.isEmpty ? nil : entry.note
             }
         }
@@ -121,7 +122,7 @@ struct SessionView: View {
             } onDelete: {
                 if let existing = target.existing { delete(existing, from: target.entry) }
             }
-            .presentationDetents([.height(target.right == nil ? 470 : 600)])
+            .presentationDetents([.height(target.warmup ? 380 : target.right == nil ? 470 : 600)])
             .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showPicker) {
@@ -151,11 +152,15 @@ struct SessionView: View {
                 ForEach(session.orderedEntries) { entry in
                     let history = entry.exercise.map { log.exposures(for: $0) } ?? []
                     let suggestion = entry.exercise.map { log.suggestion(for: $0, range: range) }
+                    let plan = warmupPlan(for: entry, history: history, suggestion: suggestion)
                     ExerciseCard(
                         entry: entry,
                         history: history,
                         suggestion: suggestion,
                         lastNote: lastNote(for: entry.exercise),
+                        warmupPlan: plan,
+                        onLogWarmups: { logWarmups(plan, to: entry) },
+                        onAddWarmup: { addWarmup(to: entry, plan: plan) },
                         onAddSet: { addSet(to: entry, history: history, suggestion: suggestion) },
                         onEditSet: { edit($0, in: entry) },
                         onRemove: { remove(entry) }
@@ -194,11 +199,49 @@ struct SessionView: View {
         .buttonStyle(.plain)
     }
 
+    /// Suggested ramp for an exercise, based on today's working weight.
+    private func warmupPlan(for entry: SessionExercise, history: [Exposure], suggestion: Suggestion?) -> [SetValue] {
+        guard let exercise = entry.exercise, !exercise.isBodyweight,
+              let working = suggestion?.weight ?? history.last?.topWeight else { return [] }
+        let earlier = session.orderedEntries.prefix { $0 != entry }
+        let muscleWarm = earlier.contains { $0.exercise?.muscle == exercise.muscle }
+        return Warmup.plan(working: working, increment: exercise.increment, kind: exercise.warmupKind,
+                           muscleWarm: muscleWarm, minimum: exercise.equipment == .barbell ? 20 : 0)
+    }
+
     // MARK: Actions
+
+    private func logWarmups(_ plan: [SetValue], to entry: SessionExercise) {
+        var position = (entry.sets.map(\.position).max() ?? -1) + 1
+        for value in plan {
+            let set = SetEntry(position: position, weight: value.weight, reps: value.reps, rir: value.rir)
+            set.isWarmup = true
+            context.insert(set)
+            set.entry = entry
+            position += 1
+        }
+        loggedCount += 1
+        try? context.save()
+    }
+
+    private func addWarmup(to entry: SessionExercise, plan: [SetValue]) {
+        let done = entry.warmupSets
+        let next = done.last.map { SetValue(weight: $0.weight, reps: $0.reps, rir: 5) }
+            ?? plan.first
+            ?? SetValue(weight: 0, reps: 8, rir: 5)
+        editor = SetEditorTarget(
+            entry: entry, existing: nil,
+            title: "\(entry.displayName) · Warm-up \(done.count + 1)",
+            weight: next.weight, reps: next.reps, rir: 5, right: nil,
+            increment: entry.exercise?.increment ?? 2.5,
+            bodyweight: entry.exercise?.isBodyweight ?? false,
+            warmup: true
+        )
+    }
 
 
     private func addSet(to entry: SessionExercise, history: [Exposure], suggestion: Suggestion?) {
-        let done = entry.orderedSets
+        let done = entry.workingSets
         let weight: Double
         let reps: Int
         let rir: Int
@@ -234,15 +277,17 @@ struct SessionView: View {
     }
 
     private func edit(_ set: SetEntry, in entry: SessionExercise) {
-        let index = (entry.orderedSets.firstIndex(of: set) ?? 0) + 1
+        let group = set.isWarmup ? entry.warmupSets : entry.workingSets
+        let index = (group.firstIndex(of: set) ?? 0) + 1
         editor = SetEditorTarget(
             entry: entry, existing: set,
-            title: "\(entry.displayName) · Set \(index)",
+            title: "\(entry.displayName) · \(set.isWarmup ? "Warm-up" : "Set") \(index)",
             weight: set.weight, reps: set.reps, rir: set.rir,
-            right: set.value.sides?.right
+            right: set.isWarmup ? nil : set.value.sides?.right
                 ?? ((entry.exercise?.isUnilateral ?? false) ? SideEffort(reps: set.reps, rir: set.rir) : nil),
             increment: entry.exercise?.increment ?? 2.5,
-            bodyweight: entry.exercise?.isBodyweight ?? false
+            bodyweight: entry.exercise?.isBodyweight ?? false,
+            warmup: set.isWarmup
         )
     }
 
@@ -258,6 +303,7 @@ struct SessionView: View {
             let set = SetEntry(position: position, weight: input.weight, reps: input.reps, rir: input.rir)
             set.repsRight = input.right?.reps
             set.rirRight = input.right?.rir
+            set.isWarmup = target.warmup
             context.insert(set)
             set.entry = target.entry
             loggedCount += 1
@@ -279,7 +325,7 @@ struct SessionView: View {
     }
 
     private func finish(log: TrainingLog) {
-        for entry in session.entries where entry.sets.isEmpty {
+        for entry in session.entries where entry.workingSets.isEmpty {
             remove(entry)
         }
         guard !session.entries.isEmpty else {
@@ -309,6 +355,9 @@ struct ExerciseCard: View {
     let history: [Exposure]
     let suggestion: Suggestion?
     let lastNote: String?
+    let warmupPlan: [SetValue]
+    let onLogWarmups: () -> Void
+    let onAddWarmup: () -> Void
     let onAddSet: () -> Void
     let onEditSet: (SetEntry) -> Void
     let onRemove: () -> Void
@@ -332,6 +381,7 @@ struct ExerciseCard: View {
                 }
                 Spacer()
                 Menu {
+                    Button("Add warm-up set", systemImage: "flame", action: onAddWarmup)
                     if entry.note.isEmpty {
                         Button("Add note", systemImage: "square.and.pencil") {
                             writingNote = true
@@ -415,9 +465,46 @@ struct ExerciseCard: View {
                     .lineLimit(2)
             }
 
-            if !entry.sets.isEmpty {
+            if entry.sets.isEmpty, !warmupPlan.isEmpty {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("Warm-up")
+                        .foregroundStyle(.secondary)
+                    Text(warmupPlan.map { "\($0.weight.kg)×\($0.reps)" }.joined(separator: "  ") + " kg")
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Spacer(minLength: 0)
+                    Button("Log", action: onLogWarmups)
+                        .fontWeight(.semibold)
+                }
+                .font(.footnote)
+            }
+
+            if !entry.warmupSets.isEmpty {
                 VStack(spacing: 0) {
-                    ForEach(Array(entry.orderedSets.enumerated()), id: \.element.id) { index, set in
+                    ForEach(entry.warmupSets) { set in
+                        Button { onEditSet(set) } label: {
+                            HStack {
+                                Text("W")
+                                    .frame(width: 24, alignment: .leading)
+                                Text(weightText(set.weight, bodyweight: isBodyweight))
+                                    .frame(minWidth: 84, alignment: .leading)
+                                Text("× \(set.reps)")
+                                Spacer()
+                            }
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .padding(.vertical, 6)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            if !entry.workingSets.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(Array(entry.workingSets.enumerated()), id: \.element.id) { index, set in
                         Button { onEditSet(set) } label: {
                             HStack {
                                 Text("\(index + 1)")
@@ -444,7 +531,7 @@ struct ExerciseCard: View {
                     Image(systemName: "plus")
                     Text("Set")
                     if entry.targetSets > 0 {
-                        Text("\(entry.sets.count)/\(entry.targetSets)")
+                        Text("\(entry.workingSets.count)/\(entry.targetSets)")
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                     }
